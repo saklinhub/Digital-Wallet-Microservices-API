@@ -66,5 +66,90 @@ class TransactionServiceTest {
         assertEquals("SUCCESS", tx.getStatus());
         verify(walletClient).updateBalance(1L, new BigDecimal("-50"));
         verify(walletClient).updateBalance(2L, new BigDecimal("50"));
+        verify(repository, times(2)).save(any(Transaction.class));
+    }
+
+    @Test
+    void marksFailedWithoutRefundWhenDebitFails() {
+        Transaction saved = new Transaction();
+        when(repository.save(any(Transaction.class))).thenAnswer(invocation -> {
+            Transaction tx = invocation.getArgument(0);
+            saved.setStatus(tx.getStatus());
+            return tx;
+        });
+        doThrow(new RuntimeException("Insufficient funds"))
+                .when(walletClient).updateBalance(1L, new BigDecimal("-50"));
+
+        assertThrows(RuntimeException.class,
+                () -> service.transfer(1L, 2L, new BigDecimal("50")));
+
+        assertEquals("FAILED", saved.getStatus());
+        verify(walletClient, times(1)).updateBalance(anyLong(), any(BigDecimal.class));
+        verifyNoInteractions(notificationClient);
+    }
+
+    @Test
+    void refundsSenderAndMarksFailedWhenCreditFails() {
+        Transaction saved = new Transaction();
+        when(repository.save(any(Transaction.class))).thenAnswer(invocation -> {
+            Transaction tx = invocation.getArgument(0);
+            saved.setStatus(tx.getStatus());
+            return tx;
+        });
+        doNothing().when(walletClient).updateBalance(1L, new BigDecimal("-50"));
+        doThrow(new RuntimeException("Receiver wallet not found"))
+                .when(walletClient).updateBalance(2L, new BigDecimal("50"));
+        doNothing().when(walletClient).updateBalance(1L, new BigDecimal("50"));
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> service.transfer(1L, 2L, new BigDecimal("50")));
+
+        assertEquals("Receiver wallet not found", thrown.getMessage());
+        assertEquals("FAILED", saved.getStatus());
+        verify(walletClient).updateBalance(1L, new BigDecimal("-50"));
+        verify(walletClient).updateBalance(2L, new BigDecimal("50"));
+        verify(walletClient).updateBalance(1L, new BigDecimal("50"));
+        verifyNoInteractions(notificationClient);
+    }
+
+    @Test
+    void marksCompensationFailedWhenRefundFails() {
+        Transaction saved = new Transaction();
+        when(repository.save(any(Transaction.class))).thenAnswer(invocation -> {
+            Transaction tx = invocation.getArgument(0);
+            saved.setStatus(tx.getStatus());
+            return tx;
+        });
+        doNothing().when(walletClient).updateBalance(1L, new BigDecimal("-50"));
+        doThrow(new RuntimeException("Receiver wallet not found"))
+                .when(walletClient).updateBalance(2L, new BigDecimal("50"));
+        doThrow(new RuntimeException("Wallet service down"))
+                .when(walletClient).updateBalance(1L, new BigDecimal("50"));
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> service.transfer(1L, 2L, new BigDecimal("50")));
+
+        assertEquals("Receiver wallet not found", thrown.getMessage());
+        assertEquals(1, thrown.getSuppressed().length);
+        assertEquals("COMPENSATION_FAILED", saved.getStatus());
+        verifyNoInteractions(notificationClient);
+    }
+
+    @Test
+    void reversesReceiverAndRefundsSenderWhenSuccessSaveFails() {
+        when(repository.save(any(Transaction.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0)) // PENDING
+                .thenThrow(new RuntimeException("DB error"))         // SUCCESS fails
+                .thenAnswer(invocation -> invocation.getArgument(0)); // FAILED save succeeds
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> service.transfer(1L, 2L, new BigDecimal("50")));
+
+        assertEquals("DB error", thrown.getMessage());
+        verify(walletClient).updateBalance(1L, new BigDecimal("-50"));
+        verify(walletClient).updateBalance(2L, new BigDecimal("50"));
+        verify(walletClient).updateBalance(2L, new BigDecimal("-50"));
+        verify(walletClient).updateBalance(1L, new BigDecimal("50"));
+        verifyNoInteractions(notificationClient);
     }
 }
