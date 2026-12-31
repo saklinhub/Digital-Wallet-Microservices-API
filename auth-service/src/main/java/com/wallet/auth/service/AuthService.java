@@ -1,5 +1,6 @@
 package com.wallet.auth.service;
 
+import com.wallet.auth.dto.RegisterRequest;
 import com.wallet.auth.entity.UserCredential;
 import com.wallet.auth.repository.UserCredentialRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,8 +19,19 @@ public class AuthService {
     @Autowired
     private JwtService jwtService;
 
-    public String saveUser(UserCredential credential) {
-        credential.setPassword(passwordEncoder.encode(credential.getPassword()));
+    public String saveUser(RegisterRequest request) {
+        if (request == null || request.getUsername() == null || request.getUsername().isBlank()
+                || request.getPassword() == null || request.getPassword().isBlank()) {
+            throw new IllegalArgumentException("Username and password are required");
+        }
+        if (repository.findByUsername(request.getUsername()).isPresent()) {
+            throw new IllegalArgumentException("Username already exists");
+        }
+
+        UserCredential credential = new UserCredential();
+        credential.setUsername(request.getUsername());
+        credential.setEmail(request.getEmail());
+        credential.setPassword(passwordEncoder.encode(request.getPassword()));
         repository.save(credential);
         return "user added to the system";
     }

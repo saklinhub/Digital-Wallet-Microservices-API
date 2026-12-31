@@ -1,7 +1,7 @@
 package com.wallet.auth.controller;
 
 import com.wallet.auth.dto.AuthRequest;
-import com.wallet.auth.entity.UserCredential;
+import com.wallet.auth.dto.RegisterRequest;
 import com.wallet.auth.service.AuthService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -20,7 +20,7 @@ public class AuthController {
     private AuthenticationManager authenticationManager;
 
     @PostMapping("/register")
-    public String addNewUser(@RequestBody UserCredential user) {
+    public String addNewUser(@RequestBody RegisterRequest user) {
         return service.saveUser(user);
     }
 
