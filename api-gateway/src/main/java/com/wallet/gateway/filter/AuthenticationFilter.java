@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
@@ -39,15 +40,15 @@ public class AuthenticationFilter extends AbstractGatewayFilterFactory<Authentic
                     //template.getForObject("http://auth-service//validate?token" + authHeader, String.class);
                     jwtUtil.validateToken(authHeader);
                     
-                    // Extract userId and add to header
+                    // Extract userId and replace any client-supplied loggedInUser header
                     Long userId = jwtUtil.getUserId(authHeader);
-                    if (userId != null) {
-                         exchange.mutate().request(
-                                exchange.getRequest().mutate()
-                                        .header("loggedInUser", userId.toString())
-                                        .build()
-                        ).build();
+                    if (userId == null) {
+                        throw new RuntimeException("missing userId claim in token");
                     }
+                    ServerHttpRequest mutatedRequest = exchange.getRequest().mutate()
+                            .headers(headers -> headers.set("loggedInUser", userId.toString()))
+                            .build();
+                    exchange = exchange.mutate().request(mutatedRequest).build();
 
                 } catch (Exception e) {
                     System.out.println("invalid access...!" + e.getMessage());
