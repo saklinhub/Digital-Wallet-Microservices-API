@@ -26,6 +26,10 @@ public class TransactionService {
 
     @Transactional
     public Transaction transfer(Long senderId, Long receiverId, BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Transfer amount must be greater than zero");
+        }
+
         // 1. Deduct from Sender
         walletClient.updateBalance(senderId, amount.negate());
 
